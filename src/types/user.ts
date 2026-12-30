@@ -76,6 +76,8 @@ export interface UserDocument {
   followersCount?: number;    // Denormalized count for performance
   // Onboarding tracking
   hasSeenTapToPlayOnboarding?: boolean;  // Whether user has seen NFC onboarding
+  // Court presence — at most one court at a time
+  currentPresence?: { courtId: string } | null;
 }
 
 export type UserId = string;

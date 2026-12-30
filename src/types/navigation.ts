@@ -104,15 +104,8 @@ export type RootStackParamList = {
     currentName: string;
     currentPhotoURL: string | null;
   };
-  // Map Filter - Gravity map filter screen
-  MapFilter: {
-    mode: 'activity' | 'social' | 'explore' | 'events' | 'train';
-    activityFilter: 'all' | 'business';
-    socialFilter: 'all' | 'following' | 'followers';
-    exploreFilter: 'all' | 'indoor' | 'outdoor';
-    eventsFilter: 'all' | 'upcoming' | 'this_week';
-    trainFilter: 'beginner' | 'intermediate' | 'advanced';
-  };
+  // V2 Map Filters
+  FilterPage: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> =

@@ -13,7 +13,7 @@ import type { RootStackParamList } from '@/types/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { LoadingSpinner } from '@/components/common/LoadingSpinner';
 import { Avatar } from '@/components/ui/Avatar';
-import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/GravityTabNavigator';
+import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/constants';
 
 const HEADER_HEIGHT = 56;
 

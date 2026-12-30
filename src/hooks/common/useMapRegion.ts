@@ -3,7 +3,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Region } from 'react-native-maps';
+import type { Region } from '@/types/mapTypes';
 import { loadMapRegion, saveMapRegion, DEFAULT_MAP_REGION } from '@/lib/mapRegion';
 import { checkLocationPermission, getCurrentLocation } from '@/lib/location';
 

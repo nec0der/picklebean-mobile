@@ -1,14 +1,14 @@
 /**
  * CourtBottomSheet V1 - LOCKED DESIGN CONTRACT
- * 
+ *
  * PURPOSE: Answer "Is this court a good choice for me right now?"
- * 
+ *
  * SECTIONS (STRICT ORDER):
  * 1. Court Identity - name + location + type
  * 2. Live Presence - MOST IMPORTANT (avatars, no numbers)
  * 3. Primary Actions - MAX 2 buttons
  * 4. Near-Future Context - optional upcoming
- * 
+ *
  * HARD NOs:
  * - No player counts/numbers
  * - No skill levels
@@ -18,14 +18,13 @@
  * - No organizer tools
  */
 
-import { memo, useCallback, useEffect, useRef } from 'react';
-import { 
-  View, 
-  Text, 
-  Pressable, 
-  StyleSheet, 
-  Animated, 
-  Dimensions,
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Animated,
   PanResponder,
   Platform,
   Image,
@@ -33,6 +32,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import type { Court } from '@/types/court';
+import type { CourtPresenceWithDisplay } from '@/types/presence';
 
 // =============================================================================
 // DESIGN TOKENS (LOCKED)
@@ -54,59 +54,76 @@ const COLORS = {
   SURFACE: '#FFFFFF',
   SURFACE_SUBTLE: '#F9FAFB',
   DIVIDER: '#E5E7EB',
+  GREEN: '#10B981',
+  RED: '#EF4444',
 } as const;
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-const SHEET_HEIGHT = 280; // Half-height
+const SHEET_HEIGHT = 340;
 
 // =============================================================================
-// AVATAR ROW (Max 4 avatars, no numbers)
+// PRESENCE AVATAR ROW (solid = present, ring = incoming)
 // =============================================================================
 
-interface AvatarRowProps {
-  avatars: string[];
+interface PresenceAvatarRowProps {
+  presenceList: CourtPresenceWithDisplay[];
 }
 
-const AvatarRow = memo(({ avatars }: AvatarRowProps) => {
-  // Max 4 visible - NO "+X" indicator
-  const displayAvatars = avatars.slice(0, 4);
-  
-  if (displayAvatars.length === 0) return null;
-  
+const PresenceAvatarRow = memo(({ presenceList }: PresenceAvatarRowProps) => {
+  const display = presenceList.slice(0, 4);
+  if (display.length === 0) return null;
+
   return (
     <View style={avatarStyles.row}>
-      {displayAvatars.map((uri, index) => (
-        <View 
-          key={index}
-          style={[
-            avatarStyles.container,
-            { marginLeft: index > 0 ? -8 : 0, zIndex: 4 - index },
-          ]}
-        >
-          {uri ? (
-            <Image source={{ uri }} style={avatarStyles.image} />
-          ) : (
-            <View style={avatarStyles.placeholder} />
-          )}
-        </View>
-      ))}
+      {display.map((p, index) => {
+        const isIncoming = p.displayType === 'incoming';
+        const minutesLeft = Math.round((p.activatesAt.toMillis() - Date.now()) / 60_000);
+
+        return (
+          <View
+            key={p.userId}
+            style={[
+              avatarStyles.wrapper,
+              { marginLeft: index > 0 ? -8 : 0, zIndex: 4 - index },
+            ]}
+          >
+            <View
+              style={[
+                avatarStyles.container,
+                isIncoming ? avatarStyles.incomingBorder : avatarStyles.presentBorder,
+              ]}
+            >
+              {p.photoURL ? (
+                <Image source={{ uri: p.photoURL }} style={avatarStyles.image} />
+              ) : (
+                <View style={avatarStyles.placeholder} />
+              )}
+            </View>
+            {isIncoming && minutesLeft > 0 && (
+              <Text style={avatarStyles.incomingLabel}>~{minutesLeft}m</Text>
+            )}
+          </View>
+        );
+      })}
     </View>
   );
 });
 
-AvatarRow.displayName = 'AvatarRow';
+PresenceAvatarRow.displayName = 'PresenceAvatarRow';
 
 const avatarStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     marginTop: SPACING.TIGHT,
+    alignItems: 'flex-end',
+  },
+  wrapper: {
+    alignItems: 'center',
   },
   container: {
     width: 32,
     height: 32,
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: COLORS.SURFACE,
     backgroundColor: COLORS.DIVIDER,
     overflow: 'hidden',
     ...Platform.select({
@@ -121,6 +138,12 @@ const avatarStyles = StyleSheet.create({
       },
     }),
   },
+  presentBorder: {
+    borderColor: COLORS.GREEN,
+  },
+  incomingBorder: {
+    borderColor: COLORS.TEXT_TERTIARY,
+  },
   image: {
     width: '100%',
     height: '100%',
@@ -129,8 +152,11 @@ const avatarStyles = StyleSheet.create({
     width: '100%',
     height: '100%',
     backgroundColor: '#E5E7EB',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
+  },
+  incomingLabel: {
+    fontSize: 10,
+    color: COLORS.TEXT_TERTIARY,
+    marginTop: 2,
   },
 });
 
@@ -144,32 +170,88 @@ interface ActivityInfo {
   state: ActivityState;
   text: string;
   subtext?: string;
-  avatars: string[];
+  avatars: CourtPresenceWithDisplay[];
+  sessionAvatars?: string[];
 }
 
-const deriveActivityInfo = (court: Court): ActivityInfo => {
-  const { hasActiveSession, sessionAvatars, activePlayersNow } = court.derived;
-  
+/**
+ * Build "Sarah, Jenny, and 6 others" text from presence display names
+ */
+const buildPresenceText = (presenceList: CourtPresenceWithDisplay[]): string => {
+  const names = presenceList
+    .filter(p => p.displayType === 'present' && p.displayName)
+    .map(p => p.displayName);
+
+  if (names.length === 0) return 'People here';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+
+  const othersCount = names.length - 2;
+  const otherWord = othersCount === 1 ? 'other' : 'others';
+  return `${names[0]}, ${names[1]}, and ${othersCount} ${otherWord}`;
+};
+
+/**
+ * Get today's operating hours from court data
+ */
+const getTodayHours = (court: Court): string | null => {
+  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+  const today = days[new Date().getDay()];
+  const hours = court.operatingHours?.[today];
+  if (!hours) return null;
+
+  // Convert "22:00" → "10:00 PM"
+  const formatTime = (time: string): string => {
+    const [h, m] = time.split(':').map(Number);
+    const period = h >= 12 ? 'PM' : 'AM';
+    const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return m === 0 ? `${hour12} ${period}` : `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+  };
+
+  return `Open until ${formatTime(hours.close)}`;
+};
+
+/**
+ * Build amenities string from court data
+ */
+const buildAmenities = (court: Court): string => {
+  const parts: string[] = [];
+  if (court.lighting?.available) parts.push('Lit courts');
+  if (court.amenities?.restrooms) parts.push('Restrooms');
+  if (court.amenities?.waterFountain) parts.push('Water');
+  if (court.amenities?.parking?.available) {
+    parts.push(court.access?.sessionFee ? 'Parking' : 'Free parking');
+  }
+  return parts.join(' · ');
+};
+
+const deriveActivityInfo = (
+  court: Court,
+  presenceList: CourtPresenceWithDisplay[]
+): ActivityInfo => {
+  const { hasActiveSession, sessionAvatars } = court.derived;
+
+  // Session wins when active
   if (hasActiveSession && sessionAvatars && sessionAvatars.length > 0) {
     return {
       state: 'session',
       text: 'Session happening',
       subtext: 'Active now',
-      avatars: sessionAvatars,
+      avatars: [],
+      sessionAvatars,
     };
   }
-  
-  if (activePlayersNow > 0) {
-    // Generate placeholder avatars for presence (no real URLs yet)
-    const avatars = sessionAvatars || Array(Math.min(activePlayersNow, 4)).fill('');
+
+  const anyPresence = presenceList.length > 0;
+
+  if (anyPresence) {
     return {
       state: 'presence',
-      text: 'Players here',
-      subtext: 'Just arrived',
-      avatars,
+      text: buildPresenceText(presenceList),
+      avatars: presenceList,
     };
   }
-  
+
   return {
     state: 'empty',
     text: 'No activity right now',
@@ -178,26 +260,73 @@ const deriveActivityInfo = (court: Court): ActivityInfo => {
 };
 
 // =============================================================================
+// HELPERS
+// =============================================================================
+
+function formatMinutesLeft(timestampMs: number): string {
+  const diff = Math.max(0, Math.round((timestampMs - Date.now()) / 60_000));
+  return `${diff}m`;
+}
+
+// =============================================================================
 // COMPONENT
 // =============================================================================
 
 interface CourtBottomSheetProps {
   court: Court | null;
   onClose: () => void;
-  onImHere?: () => void;
-  onCreateSession?: () => void;
+  presenceList: CourtPresenceWithDisplay[];
+  isCurrentUserPresent: boolean;
+  myPresence: CourtPresenceWithDisplay | null;
+  followersCount: number;
+  isCheckingIn: boolean;
+  onCheckIn: () => void;
+  onLeave: () => void;
+  onSchedule: () => void;
 }
 
 export const CourtBottomSheet = memo(({
   court,
   onClose,
-  onImHere,
-  onCreateSession,
+  presenceList,
+  isCurrentUserPresent,
+  myPresence,
+  followersCount,
+  isCheckingIn,
+  onCheckIn,
+  onLeave,
+  onSchedule,
 }: CourtBottomSheetProps) => {
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(SHEET_HEIGHT)).current;
   const opacity = useRef(new Animated.Value(0)).current;
-  
+
+  // Reward text shown 3s after first check-in confirmation
+  const [checkInConfirmation, setCheckInConfirmation] = useState<string | null>(null);
+  const prevMyPresenceRef = useRef<CourtPresenceWithDisplay | null>(null);
+
+  useEffect(() => {
+    const wasNull = prevMyPresenceRef.current === null;
+    const isNowPresent = myPresence !== null;
+    if (wasNull && isNowPresent && court) {
+      const msg =
+        followersCount > 0
+          ? `Your ${followersCount} follower${followersCount === 1 ? '' : 's'} can now see you at ${court.name}`
+          : 'Check in to let your friends know you\'re here';
+      setCheckInConfirmation(msg);
+      const timer = setTimeout(() => setCheckInConfirmation(null), 3000);
+      prevMyPresenceRef.current = myPresence;
+      return () => clearTimeout(timer);
+    }
+    prevMyPresenceRef.current = myPresence;
+  }, [myPresence, followersCount, court]);
+
+  // Reset confirmation when court changes
+  useEffect(() => {
+    setCheckInConfirmation(null);
+    prevMyPresenceRef.current = null;
+  }, [court?.id]);
+
   // ==========================================================================
   // PAN RESPONDER - Swipe down to dismiss
   // ==========================================================================
@@ -224,7 +353,7 @@ export const CourtBottomSheet = memo(({
       },
     })
   ).current;
-  
+
   // ==========================================================================
   // ANIMATION - Gentle fade/slide
   // ==========================================================================
@@ -258,33 +387,50 @@ export const CourtBottomSheet = memo(({
       ]).start();
     }
   }, [court, translateY, opacity]);
-  
+
   // ==========================================================================
   // ACTION HANDLERS
   // ==========================================================================
-  const handleImHere = useCallback(async () => {
+  const handleCheckIn = useCallback(async () => {
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    onImHere?.();
-  }, [onImHere]);
-  
-  const handleCreateSession = useCallback(async () => {
+    onCheckIn();
+  }, [onCheckIn]);
+
+  const handleLeave = useCallback(async () => {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onLeave();
+  }, [onLeave]);
+
+  const handleSchedule = useCallback(async () => {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    onCreateSession?.();
-  }, [onCreateSession]);
-  
-  // Show actions only if both callbacks provided
-  const showActions = Boolean(onImHere && onCreateSession);
-  
+    onSchedule();
+  }, [onSchedule]);
+
   // ==========================================================================
   // RENDER
   // ==========================================================================
   if (!court) return null;
-  
-  const activityInfo = deriveActivityInfo(court);
+
+  const activityInfo = deriveActivityInfo(court, presenceList);
   const courtType = court.isIndoor ? 'Indoor' : 'Outdoor';
-  // TODO: Get city from court data when available
   const location = 'Chicago';
-  
+
+  // Checked-in state: user has a presence record (present or incoming)
+  const isCheckedIn = myPresence !== null;
+  const isIncoming = myPresence?.displayType === 'incoming';
+
+  // Status badge text for checked-in state
+  let checkedInBadgeText = '';
+  if (myPresence) {
+    if (isCurrentUserPresent) {
+      const minsLeft = formatMinutesLeft(myPresence.expiresAt.toMillis());
+      checkedInBadgeText = `Here · ${minsLeft}`;
+    } else {
+      const minsToActivate = formatMinutesLeft(myPresence.activatesAt.toMillis());
+      checkedInBadgeText = `Heading over · ~${minsToActivate}`;
+    }
+  }
+
   return (
     <Animated.View
       style={[
@@ -303,11 +449,10 @@ export const CourtBottomSheet = memo(({
       <View style={styles.handleContainer}>
         <View style={styles.handle} />
       </View>
-      
+
       <View style={styles.content}>
         {/* ================================================================ */}
         {/* SECTION 1: COURT IDENTITY                                        */}
-        {/* Purpose: Orientation, not branding                               */}
         {/* ================================================================ */}
         <View style={styles.section}>
           <Text style={styles.courtName}>{court.name}</Text>
@@ -315,18 +460,17 @@ export const CourtBottomSheet = memo(({
             {location} · {courtType}
           </Text>
         </View>
-        
+
         {/* ================================================================ */}
         {/* SECTION 2: LIVE PRESENCE (MOST IMPORTANT)                        */}
-        {/* No numbers. Only state + avatars.                                */}
         {/* ================================================================ */}
         <View style={styles.section}>
           <View style={styles.activityRow}>
-            <View 
+            <View
               style={[
                 styles.activityDot,
-                activityInfo.state === 'empty' 
-                  ? styles.activityDotInactive 
+                activityInfo.state === 'empty'
+                  ? styles.activityDotInactive
                   : styles.activityDotActive,
               ]}
             />
@@ -337,43 +481,110 @@ export const CourtBottomSheet = memo(({
               )}
             </View>
           </View>
-          
-          {/* Avatar row - max 4, no numbers */}
+
+          {/* Presence avatars (solid = present, ring = incoming) */}
           {activityInfo.avatars.length > 0 && (
-            <AvatarRow avatars={activityInfo.avatars} />
+            <PresenceAvatarRow presenceList={activityInfo.avatars} />
+          )}
+
+          {/* Session avatars (from sessionAvatars field) */}
+          {activityInfo.state === 'session' && activityInfo.sessionAvatars && activityInfo.sessionAvatars.length > 0 && (
+            <View style={avatarStyles.row}>
+              {activityInfo.sessionAvatars.slice(0, 4).map((uri, index) => (
+                <View
+                  key={index}
+                  style={[
+                    avatarStyles.container,
+                    avatarStyles.presentBorder,
+                    { marginLeft: index > 0 ? -8 : 0, zIndex: 4 - index },
+                  ]}
+                >
+                  {uri ? (
+                    <Image source={{ uri }} style={avatarStyles.image} />
+                  ) : (
+                    <View style={avatarStyles.placeholder} />
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Enriched empty state — court info when no activity */}
+          {activityInfo.state === 'empty' && (
+            <View style={styles.emptyDetails}>
+              <Text style={styles.emptyDetailText}>
+                {court.numberOfCourts} {court.numberOfCourts === 1 ? 'court' : 'courts'}
+              </Text>
+              {getTodayHours(court) && (
+                <Text style={styles.emptyDetailText}>{getTodayHours(court)}</Text>
+              )}
+              {buildAmenities(court) !== '' && (
+                <Text style={styles.emptyDetailText}>{buildAmenities(court)}</Text>
+              )}
+            </View>
+          )}
+
+          {/* Reward confirmation text (3s after check-in) */}
+          {checkInConfirmation && (
+            <Text style={styles.confirmationText}>{checkInConfirmation}</Text>
           )}
         </View>
-        
+
         {/* ================================================================ */}
         {/* SECTION 3: PRIMARY ACTIONS                                       */}
-        {/* MAX 2 BUTTONS: "I'm here" and "Create session"                   */}
-        {/* Only rendered if callbacks are provided                          */}
         {/* ================================================================ */}
-        {showActions && (
-          <View style={styles.actionsRow}>
-            <Pressable 
-              style={styles.actionButton} 
-              onPress={handleImHere}
-            >
-              <Text style={styles.actionButtonText}>I'm here</Text>
-            </Pressable>
-            
-            <Pressable 
-              style={[styles.actionButton, styles.actionButtonPrimary]} 
-              onPress={handleCreateSession}
-            >
-              <Text style={[styles.actionButtonText, styles.actionButtonTextPrimary]}>
-                Create session
-              </Text>
-            </Pressable>
+        {isCheckedIn ? (
+          // Checked-in state: status badge + Leave + Schedule
+          <View style={styles.section}>
+            <View style={styles.checkedInBadge}>
+              <View style={styles.checkedInDot} />
+              <Text style={styles.checkedInText}>{checkedInBadgeText}</Text>
+            </View>
+            <View style={styles.actionsRow}>
+              <Pressable
+                style={[styles.actionButton, styles.leaveButton]}
+                onPress={handleLeave}
+              >
+                <Text style={[styles.actionButtonText, styles.leaveButtonText]}>Leave</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.actionButton, styles.actionButtonPrimary]}
+                onPress={handleSchedule}
+              >
+                <Text style={[styles.actionButtonText, styles.actionButtonTextPrimary]}>
+                  Schedule
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          // Default state: Check In + Schedule (two equal buttons)
+          <View style={styles.section}>
+            <View style={styles.actionsRow}>
+              <Pressable
+                style={[styles.actionButton, styles.checkInButton, isCheckingIn && styles.buttonDisabled]}
+                onPress={handleCheckIn}
+                disabled={isCheckingIn}
+              >
+                <Text style={[styles.actionButtonText, styles.checkInButtonText]}>Check In</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.actionButton, styles.actionButtonPrimary]}
+                onPress={handleSchedule}
+              >
+                <Text style={[styles.actionButtonText, styles.actionButtonTextPrimary]}>
+                  Schedule
+                </Text>
+              </Pressable>
+            </View>
+            <Text style={styles.autoClearText}>Check-in auto-clears in ~90 min.</Text>
           </View>
         )}
-        
+
         {/* ================================================================ */}
         {/* SECTION 4: NEAR-FUTURE CONTEXT (Optional)                        */}
-        {/* Only render if upcoming session exists                           */}
+        {/* TODO: Add when upcoming session data is available                */}
         {/* ================================================================ */}
-        {/* TODO: Add when upcoming session data is available */}
       </View>
     </Animated.View>
   );
@@ -408,7 +619,7 @@ const styles = StyleSheet.create({
       },
     }),
   },
-  
+
   // Drag handle
   handleContainer: {
     alignItems: 'center',
@@ -420,7 +631,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.DIVIDER,
     borderRadius: 2,
   },
-  
+
   // Content
   content: {
     paddingVertical: SPACING.TIGHT,
@@ -428,7 +639,7 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: SPACING.SECTION,
   },
-  
+
   // Section 1: Court Identity
   courtName: {
     fontSize: 22,
@@ -441,7 +652,7 @@ const styles = StyleSheet.create({
     color: COLORS.TEXT_SECONDARY,
     marginTop: SPACING.MICRO,
   },
-  
+
   // Section 2: Live Presence
   activityRow: {
     flexDirection: 'row',
@@ -455,7 +666,7 @@ const styles = StyleSheet.create({
     marginRight: SPACING.TIGHT,
   },
   activityDotActive: {
-    backgroundColor: '#10B981', // Green - active
+    backgroundColor: COLORS.GREEN,
   },
   activityDotInactive: {
     backgroundColor: COLORS.TEXT_TERTIARY,
@@ -473,11 +684,46 @@ const styles = StyleSheet.create({
     color: COLORS.TEXT_SECONDARY,
     marginTop: 2,
   },
-  
+  confirmationText: {
+    fontSize: 13,
+    color: COLORS.GREEN,
+    marginTop: SPACING.TIGHT,
+    fontWeight: '500',
+  },
+
+  // Enriched empty state
+  emptyDetails: {
+    marginTop: SPACING.TIGHT,
+    gap: 2,
+  },
+  emptyDetailText: {
+    fontSize: 13,
+    color: COLORS.TEXT_SECONDARY,
+  },
+
   // Section 3: Actions
+  checkInButton: {
+    backgroundColor: COLORS.GREEN,
+    borderColor: COLORS.GREEN,
+  },
+  checkInButtonText: {
+    color: '#FFFFFF',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  autoClearText: {
+    fontSize: 12,
+    color: COLORS.TEXT_TERTIARY,
+    textAlign: 'center',
+    marginTop: SPACING.TIGHT,
+  },
+
+  // Section 3: Actions — generic row
   actionsRow: {
     flexDirection: 'row',
     gap: SPACING.TIGHT,
+    marginTop: SPACING.TIGHT,
   },
   actionButton: {
     flex: 1,
@@ -499,6 +745,35 @@ const styles = StyleSheet.create({
   },
   actionButtonTextPrimary: {
     color: '#FFFFFF',
+  },
+
+  // Checked-in state
+  checkedInBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderRadius: 8,
+    paddingHorizontal: SPACING.DEFAULT,
+    paddingVertical: SPACING.TIGHT,
+    alignSelf: 'flex-start',
+  },
+  checkedInDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.GREEN,
+    marginRight: SPACING.TIGHT,
+  },
+  checkedInText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#065F46',
+  },
+  leaveButton: {
+    borderColor: COLORS.RED,
+  },
+  leaveButtonText: {
+    color: COLORS.RED,
   },
 });
 

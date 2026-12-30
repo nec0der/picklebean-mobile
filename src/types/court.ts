@@ -3,6 +3,7 @@
  * Comprehensive interface for all court attributes
  */
 
+import type { Timestamp } from 'firebase/firestore';
 import {
   CourtSurface,
   CourtCondition,
@@ -80,6 +81,10 @@ export interface Court {
     // Session/presence data for pin state
     hasActiveSession: boolean;      // Is there an organized session happening?
     sessionAvatars?: string[];      // Avatar URLs for session cluster (max 3)
+    lastActivityAt?: Timestamp;     // Updated on every check-in/check-out
+    // Unified pin data (computed client-side from presence + following)
+    friendAvatars?: string[];       // Avatar URLs for friends currently at this court
+    sessionCreatorAvatar?: string;  // Avatar URL for scheduled session creator
   };
 
   // Skill distribution

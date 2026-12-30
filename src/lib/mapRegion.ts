@@ -4,7 +4,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Region } from 'react-native-maps';
+import type { Region } from '@/types/mapTypes';
 
 const MAP_REGION_KEY = '@picklebean:lastMapRegion';
 

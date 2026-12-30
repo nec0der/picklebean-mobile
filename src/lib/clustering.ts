@@ -1,17 +1,12 @@
 /**
  * Court Clustering Algorithm V2
- * 
+ *
  * Pixel-distance based clustering that detects when pins would visually collide.
- * Different algorithms for each map mode based on pin sizes.
- * 
- * Activity mode: 28px pins (22px dot + 3px border)
- * Explore mode: 36px pins (icon circles)
- * Social mode: 60-80px (avatar clusters)
+ * Uses a single unified pin config sized for the largest variant (friend avatar pins).
  */
 
 import { Dimensions } from 'react-native';
 import type { Court } from '@/types/court';
-import type { MapMode } from '@/components/gravity/MapModeToggle';
 
 // =============================================================================
 // TYPES
@@ -31,63 +26,40 @@ export type ClusterOrCourt =
   | { type: 'cluster'; data: CourtCluster };
 
 // =============================================================================
-// MODE-SPECIFIC CLUSTERING CONFIGURATION
+// UNIFIED CLUSTERING CONFIGURATION
 // =============================================================================
-
-// Each mode has its own:
-// - dimensions: The actual visual size of the pin
-// - clusterPadding: Extra padding added to trigger clustering before overlap
-//   - Higher value = cluster sooner (more aggressive)
-//   - 0 = cluster only when pins actually touch
-//   - Negative = allow some overlap before clustering
 
 interface PinDimensions {
   width: number;
   height: number;
 }
 
-interface ModeConfig {
+interface ClusterConfig {
   dimensions: PinDimensions;
-  clusterPadding: number;  // Extra pixels added to collision radius
+  clusterPadding: number;
 }
 
 /**
- * MODE-SPECIFIC CONFIGURATIONS
- * 
- * These are tuned independently so changing one mode doesn't affect others.
- * 
- * Activity (22px dots):
- *   - Small pins need generous padding to prevent visual overlap
- *   - Padding of 10 means cluster when pins are within 32px (22+10)
- * 
- * Explore (36px icons):
- *   - Medium pins, moderate padding
- * 
- * Social (70x60 avatar clusters):
- *   - Large pins, minimal padding since they're already big
+ * Get cluster config based on current zoom level (latitudeDelta).
+ *
+ * - City level (> 0.05): aggressive padding to absorb stray pins
+ * - Neighborhood (0.01–0.05): moderate padding
+ * - Court level (≤ 0.01): no padding — show individual pins
  */
-const MODE_CONFIG: Record<MapMode, ModeConfig> = {
-  activity: { 
-    dimensions: { width: 22, height: 22 },
-    clusterPadding: 10,  // Generous - cluster pins that are "close"
-  },
-  explore: { 
-    dimensions: { width: 22, height: 22 },  // Same as activity (22px icon circles)
-    clusterPadding: 10,  // Same as activity
-  },
-  events: {
-    dimensions: { width: 22, height: 22 },
-    clusterPadding: 10,
-  },
-  train: {
-    dimensions: { width: 22, height: 22 },
-    clusterPadding: 10,
-  },
-  social: { 
+const getClusterConfig = (latitudeDelta: number): ClusterConfig => {
+  let clusterPadding: number;
+  if (latitudeDelta > 0.05) {
+    clusterPadding = 20;
+  } else if (latitudeDelta > 0.01) {
+    clusterPadding = 10;
+  } else {
+    clusterPadding = 0;
+  }
+  return {
     dimensions: { width: 70, height: 60 },
-    clusterPadding: 0,   // Only on actual overlap (working well)
-  },
-} as const;
+    clusterPadding,
+  };
+};
 
 // =============================================================================
 // PIXEL DISTANCE CALCULATION
@@ -259,13 +231,10 @@ export const clusterCourts = (
   courts: Court[],
   latitudeDelta: number,
   longitudeDelta: number,
-  mode: MapMode = 'activity'
 ): ClusterOrCourt[] => {
   if (courts.length === 0) return [];
-  
-  // Get mode-specific configuration (dimensions + padding)
-  const config = MODE_CONFIG[mode];
-  const { dimensions, clusterPadding } = config;
+
+  const { dimensions, clusterPadding } = getClusterConfig(latitudeDelta);
   
   // Start with all courts as individual items
   // Store as { lat, lng, courts[] } for uniform handling
@@ -327,6 +296,43 @@ export const clusterCourts = (
     }
   }
   
+  // Post-clustering cleanup: merge stray singles into nearby clusters
+  // Catches "stray pin next to cluster" artifacts at mid-zoom levels
+  const STRAY_MERGE_PX = 40;
+  let cleanupMerged = true;
+  while (cleanupMerged) {
+    cleanupMerged = false;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].courts.length !== 1) continue; // only singles
+      const single = items[i];
+      let bestDist = Infinity;
+      let bestIdx = -1;
+      for (let j = 0; j < items.length; j++) {
+        if (j === i || items[j].courts.length < 2) continue; // only clusters
+        const dist = getPixelDistance(
+          single.latitude, single.longitude,
+          items[j].latitude, items[j].longitude,
+          latitudeDelta
+        );
+        if (dist < STRAY_MERGE_PX && dist < bestDist) {
+          bestDist = dist;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx !== -1) {
+        const mergedCourts = [...items[bestIdx].courts, ...single.courts];
+        const newCenter = calculateCenter(mergedCourts);
+        items[bestIdx] = {
+          latitude: newCenter.lat,
+          longitude: newCenter.lng,
+          courts: mergedCourts,
+        };
+        items.splice(i, 1);
+        cleanupMerged = true;
+      }
+    }
+  }
+
   // Convert WorkItems to ClusterOrCourt
   return items.map(item => {
     if (item.courts.length === 1) {
@@ -357,7 +363,7 @@ export const getClusterActivityLevel = (
  */
 export const getActivityColor = (level: 'high' | 'medium' | 'low'): string => {
   switch (level) {
-    case 'high': return '#10B981';   // Green
+    case 'high': return '#F97316';   // Orange
     case 'medium': return '#F59E0B'; // Yellow/Orange
     case 'low': return '#9CA3AF';    // Gray
   }

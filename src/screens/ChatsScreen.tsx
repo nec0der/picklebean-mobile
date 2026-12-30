@@ -36,7 +36,7 @@ import { ChatListItem } from '@/components/chat/ChatListItem';
 import { ChatSearchOverlay } from '@/components/chat/ChatSearchOverlay';
 import { LoadingSpinner } from '@/components/common/LoadingSpinner';
 import { isGravity } from '@/config/product';
-import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/GravityTabNavigator';
+import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/constants';
 import type { ChatListItem as ChatListItemType, RecentSearch } from '@/types/chat';
 import type { UserSearchResult } from '@/services/userService';
 import { getOrCreateIndividualChat } from '@/services/chatService';

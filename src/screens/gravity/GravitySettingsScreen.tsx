@@ -18,14 +18,18 @@ import {
   FileText,
   ShieldCheck,
   LogOut,
+  MapPin,
 } from 'lucide-react-native';
 import type { RootStackScreenProps } from '@/types/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useMapVersion } from '@/hooks/common/useMapVersion';
+import type { MapVersion } from '@/hooks/common/useMapVersion';
 
 export const GravitySettingsScreen = memo(
   ({ navigation }: RootStackScreenProps<'Settings'>) => {
     const insets = useSafeAreaInsets();
     const { signOut, firebaseUser } = useAuth();
+    const { version, setVersion } = useMapVersion();
 
     // Check if user has password auth (not OAuth)
     const hasPasswordAuth = firebaseUser?.providerData.some(
@@ -156,6 +160,24 @@ export const GravitySettingsScreen = memo(
             </SettingsGroup>
           </View>
 
+          {/* Developer Section — Map Version Toggle */}
+          <View className="px-4 pt-4 pb-2">
+            <Text className="mb-2 ml-1 text-xs font-medium tracking-wide text-gray-400 uppercase">
+              Developer
+            </Text>
+            <SettingsGroup>
+              <View className="flex-row items-center justify-between px-4 py-3">
+                <View className="flex-row items-center">
+                  <View className="mr-3">
+                    <MapPin size={20} color="#6B7280" />
+                  </View>
+                  <Text className="text-base text-gray-900">Map Version</Text>
+                </View>
+                <VersionSegment version={version} onSelect={setVersion} />
+              </View>
+            </SettingsGroup>
+          </View>
+
           {/* Support Section */}
           <View className="px-4 pt-4 pb-2">
             <SettingsGroup>
@@ -248,3 +270,38 @@ const SettingsItem = memo(
 );
 
 SettingsItem.displayName = 'SettingsItem';
+
+// Version segmented control
+interface VersionSegmentProps {
+  version: MapVersion;
+  onSelect: (v: MapVersion) => void;
+}
+
+const VersionSegment = memo(({ version, onSelect }: VersionSegmentProps) => {
+  return (
+    <View className="flex-row overflow-hidden rounded-lg bg-gray-200">
+      <Pressable
+        onPress={() => onSelect('v1')}
+        className={`px-3 py-1.5 ${version === 'v1' ? 'bg-blue-500' : ''}`}
+      >
+        <Text
+          className={`text-sm font-medium ${version === 'v1' ? '!text-white' : 'text-gray-600'}`}
+        >
+          V1
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => onSelect('v2')}
+        className={`px-3 py-1.5 ${version === 'v2' ? 'bg-blue-500' : ''}`}
+      >
+        <Text
+          className={`text-sm font-medium ${version === 'v2' ? '!text-white' : 'text-gray-600'}`}
+        >
+          V2
+        </Text>
+      </Pressable>
+    </View>
+  );
+});
+
+VersionSegment.displayName = 'VersionSegment';

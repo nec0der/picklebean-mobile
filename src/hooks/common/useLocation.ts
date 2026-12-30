@@ -7,7 +7,8 @@
 import { useState, useCallback } from 'react';
 import type { LocationCoords, LocationPreference } from '@/lib/location';
 import { getCurrentLocation, checkLocationPermission } from '@/lib/location';
-import type MapView from 'react-native-maps';
+// MapView typed as any — only used for ref.current.animateToRegion() on native
+type MapView = any;
 
 interface UseLocationParams {
   preference: LocationPreference;

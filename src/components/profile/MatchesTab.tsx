@@ -6,7 +6,7 @@ import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { MatchCard } from '@/components/history/MatchCard';
 import { MatchDetailModal } from '@/components/history/MatchDetailModal';
 import { isGravity } from '@/config/product';
-import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/GravityTabNavigator';
+import { FLOATING_TAB_BAR_HEIGHT } from '@/navigation/tabs/constants';
 import type { MatchHistoryRecord } from '@/types/user';
 
 interface MatchesTabProps {

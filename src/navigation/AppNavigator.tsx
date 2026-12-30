@@ -24,7 +24,6 @@ import { TapToPlayScreen } from '@/screens/TapToPlayScreen';
 import { FollowListScreen } from '@/screens/FollowListScreen';
 import { ChangePasswordScreen } from '@/screens/settings/ChangePasswordScreen';
 import { CreateSessionScreen } from '@/screens/gravity/CreateSessionScreen';
-import { MapFilterScreen } from '@/screens/gravity/MapFilterScreen';
 import { ChatDetailScreen } from '@/screens/ChatDetailScreen';
 import { NewChatScreen } from '@/screens/NewChatScreen';
 import { ChatInfoScreen } from '@/screens/ChatInfoScreen';
@@ -33,6 +32,7 @@ import { SetGroupNameScreen } from '@/screens/SetGroupNameScreen';
 import { GroupInfoScreen } from '@/screens/GroupInfoScreen';
 import { SharedMediaScreen } from '@/screens/SharedMediaScreen';
 import { EditGroupScreen } from '@/screens/EditGroupScreen';
+import { FilterPage } from '@/screens/gravity/FilterPage';
 import { TabNavigator } from './TabNavigator';
 import { Box, Spinner } from '@gluestack-ui/themed';
 import type { RootStackParamList, AuthStackParamList, OnboardingStackParamList } from '@/types/navigation';
@@ -120,7 +120,6 @@ export const AppNavigator = memo(() => {
           <RootStack.Screen name="FollowList" component={FollowListScreen} />
           <RootStack.Screen name="ProgramPaddle" component={TapToPlayScreen} />
           <RootStack.Screen name="CreateSession" component={CreateSessionScreen} />
-          <RootStack.Screen name="MapFilter" component={MapFilterScreen} />
           <RootStack.Screen name="ChatDetail" component={ChatDetailScreen} />
           <RootStack.Screen name="NewChat" component={NewChatScreen} />
           <RootStack.Screen name="ChatInfo" component={ChatInfoScreen} />
@@ -128,9 +127,14 @@ export const AppNavigator = memo(() => {
           <RootStack.Screen name="SetGroupName" component={SetGroupNameScreen} />
           <RootStack.Screen name="GroupInfo" component={GroupInfoScreen} />
           <RootStack.Screen name="SharedMedia" component={SharedMediaScreen} />
-          <RootStack.Screen 
-            name="EditGroup" 
-            component={EditGroupScreen} 
+          <RootStack.Screen
+            name="EditGroup"
+            component={EditGroupScreen}
+            options={{ presentation: 'modal' }}
+          />
+          <RootStack.Screen
+            name="FilterPage"
+            component={FilterPage}
             options={{ presentation: 'modal' }}
           />
         </>

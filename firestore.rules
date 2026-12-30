@@ -30,6 +30,12 @@ service cloud.firestore {
       let allowedKeys = ['following', 'followingCount', 'followers', 'followersCount', 'updatedAt'].toSet();
       return affectedKeys.hasOnly(allowedKeys);
     }
+
+    // Helper function to check if update is only modifying presence field
+    function isPresenceUpdate() {
+      let affectedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return affectedKeys.hasOnly(['currentPresence'].toSet());
+    }
     
     // Users collection
     match /users/{userId} {
@@ -41,10 +47,11 @@ service cloud.firestore {
       // Only the user can create their own profile
       allow create: if isOwner(userId);
       
-      // User can update own profile OR authenticated users can update match stats only OR follow updates
-      allow update: if isOwner(userId) || 
+      // User can update own profile OR authenticated users can update match stats only OR follow updates OR presence
+      allow update: if isOwner(userId) ||
         (isAuthenticated() && isMatchStatsUpdate()) ||
-        (isAuthenticated() && isFollowUpdate());
+        (isAuthenticated() && isFollowUpdate()) ||
+        (isAuthenticated() && isPresenceUpdate() && request.auth.uid == userId);
       
       // No one can delete profiles
       allow delete: if false;
@@ -98,6 +105,47 @@ service cloud.firestore {
       allow delete: if false;
     }
     
+    // Sessions collection
+    match /sessions/{sessionId} {
+      // Anyone authenticated can read sessions
+      allow read: if isAuthenticated();
+
+      // Any authenticated user can create a session (must include themselves as creator)
+      allow create: if isAuthenticated() &&
+        request.resource.data.creatorId == request.auth.uid;
+
+      // Creator or participants can update (join/leave)
+      allow update: if isAuthenticated() && (
+        resource.data.creatorId == request.auth.uid ||
+        request.auth.uid in resource.data.participantIds
+      );
+
+      // Only creator can delete
+      allow delete: if isAuthenticated() &&
+        resource.data.creatorId == request.auth.uid;
+    }
+
+    // Courts collection
+    match /courts/{courtId} {
+      allow read: if isAuthenticated();
+      // Allow authenticated users to create court docs (needed when mock court has no Firestore doc)
+      allow create: if isAuthenticated();
+      // Allow updates only to derived fields (lastActivityAt)
+      allow update: if isAuthenticated()
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['derived'].toSet());
+
+      // Presence subcollection — user owns their own record
+      match /presence/{userId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated() && request.auth.uid == userId;
+        allow delete: if isAuthenticated() && (
+          request.auth.uid == userId ||
+          resource.data.expiresAt < request.time
+        );
+      }
+    }
+
     // Chats collection
     match /chats/{chatId} {
       // Only participants can read the chat

@@ -12,25 +12,17 @@ import * as Haptics from 'expo-haptics';
 
 // Gravity Screens
 import { GravityMapScreen } from '@/screens/gravity/GravityMapScreen';
+import { GravityMapScreenV2 } from '@/screens/gravity/GravityMapScreenV2';
 import { ChatsScreen } from '@/screens/ChatsScreen';
 import { GravityProfileScreen } from '@/screens/gravity/GravityProfileScreen';
 
 // Hooks
 import { useChats } from '@/hooks/firestore/useChats';
-
-// Filter state type for GravityMap
-export interface MapFilterState {
-  mode: 'activity' | 'social' | 'explore' | 'events' | 'train';
-  activityFilter: 'all' | 'business';
-  socialFilter: 'all' | 'following' | 'followers';
-  exploreFilter: 'all' | 'indoor' | 'outdoor';
-  eventsFilter: 'all' | 'upcoming' | 'this_week';
-  trainFilter: 'beginner' | 'intermediate' | 'advanced';
-}
+import { useMapVersion } from '@/hooks/common/useMapVersion';
 
 // Navigation types for Gravity
 export type GravityTabParamList = {
-  GravityMap: { filterState?: MapFilterState } | undefined;
+  GravityMap: undefined;
   Chats: undefined;
   Profile: undefined;
 };
@@ -52,10 +44,8 @@ const ICON_SIZE = 22;
 const ACTIVE_COLOR = '#3B82F6'; // blue-500
 const INACTIVE_COLOR = '#9CA3AF'; // gray-400
 
-// Export height for screens that need bottom padding
-export const COMPACT_TAB_BAR_HEIGHT = TAB_HEIGHT;
-// Keep legacy export for backward compatibility
-export const FLOATING_TAB_BAR_HEIGHT = TAB_HEIGHT;
+// Re-export from shared constants for backward compatibility
+export { COMPACT_TAB_BAR_HEIGHT, FLOATING_TAB_BAR_HEIGHT } from './constants';
 
 // Chat Badge Component
 const ChatBadge = memo(() => {
@@ -180,6 +170,9 @@ const styles = StyleSheet.create({
 });
 
 export const GravityTabNavigator = memo(() => {
+  const { version } = useMapVersion();
+  const MapScreen = version === 'v2' ? GravityMapScreenV2 : GravityMapScreen;
+
   return (
     <Tab.Navigator
       tabBar={(props) => <CompactTabBar {...props} />}
@@ -187,7 +180,7 @@ export const GravityTabNavigator = memo(() => {
         headerShown: false,
       }}
     >
-      <Tab.Screen name="GravityMap" component={GravityMapScreen} />
+      <Tab.Screen name="GravityMap" component={MapScreen} />
       <Tab.Screen name="Chats" component={ChatsScreen} />
       <Tab.Screen name="Profile" component={GravityProfileScreen} />
     </Tab.Navigator>
